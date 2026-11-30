@@ -17,7 +17,7 @@ export async function GET(request, { params }) {
        JOIN organizations o ON o.id = r.organization_id
        JOIN students s ON s.id = r.student_id
        JOIN fee_payments p ON p.id = r.payment_id
-       WHERE r.id = $1 OR r.receipt_number = $1`,
+       WHERE r.id::text = $1 OR r.receipt_number = $1`,
       [id]
     );
 

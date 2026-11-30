@@ -11,7 +11,7 @@ export async function GET(request, { params }) {
        FROM certificates cert
        JOIN companies c ON c.id = cert.company_id
        JOIN organizations o ON o.id = cert.organization_id
-       WHERE cert.id = $1 OR cert.certificate_number = $1`,
+       WHERE cert.id::text = $1 OR cert.certificate_number = $1`,
       [id]
     );
 
