@@ -65,7 +65,7 @@ export async function POST(request) {
           paymentNumber,
           payAmount,
           payment_method,
-          referenceNumber || 'REF-' + Math.floor(100000 + Math.random() * 900000),
+          reference_number || 'REF-' + Math.floor(100000 + Math.random() * 900000),
           remarks || 'Fee Collection Desk',
           auth.user.id,
         ]
