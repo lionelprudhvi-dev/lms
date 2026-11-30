@@ -9,25 +9,25 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const batchId = searchParams.get('batch_id');
 
-    // Return assignments from exam_assignments and course lessons
     let sql = `
-      SELECT ea.id, ea.exam_id, ea.batch_id, ea.start_window, ea.end_window,
-             e.title as exam_title, e.total_marks, e.duration_minutes,
-             b.name as batch_name, c.name as course_name
-      FROM exam_assignments ea
-      JOIN examinations e ON e.id = ea.exam_id
-      JOIN batches b ON b.id = ea.batch_id
-      JOIN courses c ON c.id = b.course_id
+      SELECT e.id, e.id as exam_id, e.batch_id,
+             e.start_time as start_window, e.end_time as end_window,
+             e.name as exam_title, e.total_marks, e.duration_minutes, e.status,
+             b.name as batch_name, c.name as course_name,
+             (SELECT COUNT(*) FROM exam_assignments ea WHERE ea.exam_id = e.id) as assigned_count
+      FROM examinations e
+      LEFT JOIN batches b ON b.id = e.batch_id
+      LEFT JOIN courses c ON c.id = COALESCE(e.course_id, b.course_id)
       WHERE e.organization_id = $1
     `;
     const params = [auth.user.organization_id];
 
     if (batchId) {
       params.push(batchId);
-      sql += ` AND ea.batch_id = $${params.length}`;
+      sql += ` AND e.batch_id = $${params.length}`;
     }
 
-    sql += ` ORDER BY ea.start_window DESC`;
+    sql += ` ORDER BY e.created_at DESC`;
 
     const res = await query(sql, params);
     return jsonSuccess(res.rows);
@@ -48,14 +48,28 @@ export async function POST(request) {
       return jsonError('Exam, batch, and time window are required', 400);
     }
 
-    const res = await query(
-      `INSERT INTO exam_assignments (exam_id, batch_id, start_window, end_window)
-       VALUES ($1, $2, $3, $4)
+    const examRes = await query(
+      `UPDATE examinations
+       SET batch_id = $1, start_time = $2, end_time = $3, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4 AND organization_id = $5
        RETURNING *`,
-      [exam_id, batch_id, start_window, end_window]
+      [batch_id, start_window, end_window, exam_id, auth.user.organization_id]
     );
 
-    return jsonSuccess(res.rows[0], 'Assignment scheduled successfully', 201);
+    if (examRes.rows.length === 0) {
+      return jsonError('Examination not found', 404);
+    }
+
+    await query(
+      `INSERT INTO exam_assignments (exam_id, student_id)
+       SELECT $1, bs.student_id
+       FROM batch_students bs
+       WHERE bs.batch_id = $2
+       ON CONFLICT (exam_id, student_id) DO NOTHING`,
+      [exam_id, batch_id]
+    );
+
+    return jsonSuccess(examRes.rows[0], 'Assignment scheduled successfully', 201);
   } catch (err) {
     return jsonError(err.message, 500);
   }
