@@ -92,6 +92,7 @@ export async function runSeeds() {
     const actions = ['create', 'read', 'update', 'delete', 'approve', 'override', 'export', 'print'];
 
     const permIds = [];
+    const permCodeToId = {};
     for (const mod of modules) {
       for (const act of actions) {
         const code = `${mod.toLowerCase().replace(/\s+/g, '_')}.${act}`;
@@ -103,6 +104,7 @@ export async function runSeeds() {
           [mod, act, code, `Can ${act} ${mod}`]
         );
         permIds.push(pRes.rows[0].id);
+        permCodeToId[code] = pRes.rows[0].id;
       }
     }
 
@@ -137,6 +139,79 @@ export async function runSeeds() {
         [rolesMap['ORG_ADMIN'], pId]
       );
     }
+
+    // Assign scoped permissions to operational roles
+    const grantRolePerms = async (roleCode, codes) => {
+      const roleId = rolesMap[roleCode];
+      if (!roleId) return;
+      for (const code of codes) {
+        const pId = permCodeToId[code];
+        if (pId) {
+          await q(
+            `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+            [roleId, pId]
+          );
+        }
+      }
+    };
+
+    const allExceptOrgMutate = Object.keys(permCodeToId).filter(
+      (c) => !['organization.create', 'organization.delete'].includes(c)
+    );
+    await grantRolePerms('COMPANY_ADMIN', allExceptOrgMutate);
+    await grantRolePerms(
+      'FEE_STAFF',
+      Object.keys(permCodeToId).filter(
+        (c) =>
+          c.startsWith('fee_structures.') ||
+          c.startsWith('fee_collection.') ||
+          c.startsWith('discounts.') ||
+          c.startsWith('refunds.') ||
+          c.startsWith('reports.') ||
+          ['students.read', 'courses.read', 'batches.read'].includes(c)
+      )
+    );
+    await grantRolePerms(
+      'TRAINER',
+      Object.keys(permCodeToId).filter(
+        (c) =>
+          c.startsWith('courses.') ||
+          c.startsWith('examinations.') ||
+          c.startsWith('results.') ||
+          ['batches.read', 'batches.update', 'students.read', 'attendance.create', 'attendance.read', 'attendance.update', 'announcements.read'].includes(c)
+      )
+    );
+    await grantRolePerms(
+      'EXAM_ADMIN',
+      Object.keys(permCodeToId).filter(
+        (c) => c.startsWith('examinations.') || c.startsWith('results.') || ['students.read', 'courses.read', 'batches.read'].includes(c)
+      )
+    );
+    await grantRolePerms(
+      'CERT_ADMIN',
+      Object.keys(permCodeToId).filter(
+        (c) => c.startsWith('certificates.') || ['students.read', 'courses.read', 'results.read'].includes(c)
+      )
+    );
+    await grantRolePerms(
+      'ACADEMIC_COORD',
+      Object.keys(permCodeToId).filter(
+        (c) =>
+          c.startsWith('students.') ||
+          c.startsWith('trainers.') ||
+          c.startsWith('courses.') ||
+          c.startsWith('batches.') ||
+          c.startsWith('attendance.') ||
+          c.startsWith('announcements.')
+      )
+    );
+    await grantRolePerms(
+      'REPORTS_VIEWER',
+      Object.keys(permCodeToId).filter((c) => c.endsWith('.read') || c.endsWith('.export') || c.endsWith('.print'))
+    );
+    await grantRolePerms('STUDENT', [
+      'courses.read', 'attendance.read', 'examinations.read', 'results.read', 'certificates.read', 'fee_collection.read', 'announcements.read',
+    ]);
 
     // 8. Users
     // Super Org Admin
